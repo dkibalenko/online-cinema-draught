@@ -72,7 +72,7 @@ async def delete_film(db: AsyncSession, film_id: int):
     return db_film
 
 
-async def create_user(db: AsyncSession, user: UserCreate):
+async def create_user(db: AsyncSession, user: UserCreate, token: str):
     """
     Creates a new user.
 
@@ -84,7 +84,12 @@ async def create_user(db: AsyncSession, user: UserCreate):
     User: The created user.
     """
     hashed = hash_password(user.password)
-    db_user = User(email=user.email, hashed_password=hashed, role=user.role)
+    db_user = User(
+        email=user.email,
+        hashed_password=hashed,
+        role=user.role,
+        activation_token=token
+    )
     db.add(db_user)
     await db.commit()
     await db.refresh(db_user)
@@ -93,4 +98,9 @@ async def create_user(db: AsyncSession, user: UserCreate):
 
 async def get_user_by_email(db: AsyncSession, email: str):
     result = await db.execute(select(User).where(User.email == email))
+    return result.scalar_one_or_none()
+
+
+async def get_user_by_token(db: AsyncSession, token: str):
+    result = await db.execute(select(User)).where(User.activation_token == token)
     return result.scalar_one_or_none()

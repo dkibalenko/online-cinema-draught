@@ -1,3 +1,4 @@
+from celery.result import AsyncResult
 from typing import Annotated
 from datetime import timedelta
 import secrets
@@ -9,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from online_cinema.models import User
 from online_cinema.schemas import UserCreate, UserRead, Token
-from online_cinema.crud import create_user, get_user_by_email
+from online_cinema.crud import create_user, get_user_by_email, get_user_by_token
 from online_cinema.security import (
     verify_password,
     create_access_token,
@@ -20,6 +21,7 @@ from online_cinema.security import (
 from online_cinema.database import get_db
 from online_cinema.dependencies import require_admin
 from online_cinema.utils import send_email
+from online_cinema.celery_worker import write_log_celery
 
 
 router = APIRouter()
@@ -55,12 +57,53 @@ async def register(user: UserCreate, db: AsyncSession = Depends(get_db)):
     if db_user:
         raise HTTPException(status_code=400, detail="Email already registered")
 
-    db_user = await create_user(db, user)
-
     activation_token = generate_activation_token()
-    send_activation_email(to_email=db_user.email, token=activation_token)
+
+    db_user = await create_user(db, user, activation_token)
+
+    send_activation_email(
+        user_email=db_user.email,
+        token=db_user.activation_token
+    )
 
     return db_user
+
+
+@router.post("/notify/")
+async def notify_user(email: str):
+    # import pdb; pdb.set_trace()
+    """Endpoint that triggers the background task in Celery."""
+    task = write_log_celery.delay(f"Notification sent to {email}")
+    # task is a AsyncResult, a promise to a result that will be available later.
+    return {"message": f"Email will be sent to {email}", "task_id": task.id}
+
+
+@router.get("/task_status/{task_id}")
+async def get_task_status(task_id: str):
+    """Endpoint to check the status of the task."""
+    task_result = AsyncResult(task_id)  # Get the task result using the task ID
+    if task_result.ready():  # If the task is done
+        return {"task_id": task_id, "status": "completed", "result": task_result.result}
+    elif task_result.failed():  # If the task failed
+        return {"task_id": task_id, "status": "failed"}
+    else:  # If the task is still in progress
+        return {"task_id": task_id, "status": "in progress"}
+
+
+@router.get("/activate/", response_model=UserRead, status_code=status.HTTP_200_OK)
+async def activate(token: str, db: AsyncSession = Depends(get_db)):
+    db_user = await get_user_by_token(db=db, token=token)
+
+    if not db_user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Token not found"
+        )
+
+    db_user.status = "active"
+    await db.commit()
+
+    return {"detail": "User is now an admin"}
 
 
 @router.post("/login/", response_model=Token, status_code=status.HTTP_200_OK)
