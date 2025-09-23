@@ -1,0 +1,106 @@
+from typing import Sequence
+from fastapi import HTTPException
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select
+
+from online_cinema.models import Film, User
+from online_cinema.security import hash_password
+from online_cinema.schemas import FilmCreate, FilmUpdate, UserCreate
+
+
+async def add_film(
+    db: AsyncSession,
+    film: FilmCreate
+) -> Film:
+
+    new_film = Film(**film.model_dump())
+    db.add(new_film)
+
+    try:
+        await db.commit()
+        await db.refresh(new_film)
+    except Exception as exc:
+        await db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail=f"Error creating city: {str(exc)}"
+        )
+
+    return new_film
+
+
+async def get_films(db: AsyncSession) -> Sequence[Film]:
+    result = await db.execute(select(Film))
+    films = result.scalars().all()
+    return films
+
+
+async def get_film(db: AsyncSession, film_id: int) -> Film | None:
+    result = await db.execute(select(Film).where(Film.id == film_id))
+    film = result.scalar_one_or_none()
+    return film
+
+
+async def update_film(
+    db: AsyncSession,
+    film_id: int,
+    film: FilmUpdate
+) -> Film | None:
+
+    result = await db.execute(select(Film).where(Film.id == film_id))
+    db_film = result.scalar_one_or_none()
+    if not db_film:
+        return None
+
+    db_film.title = film.title
+    db_film.genre = film.genre
+    db_film.price = film.price
+    await db.commit()
+    await db.refresh(db_film)
+    return db_film
+
+
+async def delete_film(db: AsyncSession, film_id: int):
+    result = await db.execute(select(Film).where(Film.id == film_id))
+    db_film = result.scalar_one_or_none()
+
+    if not db_film:
+        return None
+
+    await db.delete(db_film)
+    await db.commit()
+    return db_film
+
+
+async def create_user(db: AsyncSession, user: UserCreate, token: str):
+    """
+    Creates a new user.
+
+    Parameters:
+    db (AsyncSession): The database session.
+    user (UserCreate): The user to be created.
+
+    Returns:
+    User: The created user.
+    """
+    hashed = hash_password(user.password)
+    db_user = User(
+        email=user.email,
+        hashed_password=hashed,
+        role=user.role,
+        activation_token=token
+    )
+    db.add(db_user)
+    await db.commit()
+    await db.refresh(db_user)
+    return db_user
+
+
+async def get_user_by_email(db: AsyncSession, email: str):
+    result = await db.execute(select(User).where(User.email == email))
+    return result.scalar_one_or_none()
+
+
+async def get_user_by_token(db: AsyncSession, token: str):
+    result = await db.execute(select(User)).where(User.activation_token == token)
+    return result.scalar_one_or_none()
