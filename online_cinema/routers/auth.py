@@ -20,8 +20,8 @@ from online_cinema.security import (
 )
 from online_cinema.database import get_db
 from online_cinema.dependencies import require_admin
-from online_cinema.utils import send_email
-from online_cinema.celery_worker import write_log_celery
+# from online_cinema.utils import send_email
+from online_cinema.celery_worker import write_log_celery, send_email
 
 
 router = APIRouter()
@@ -33,13 +33,20 @@ def generate_activation_token() -> str:
     return secrets.token_urlsafe(32)
 
 
-def send_activation_email(user_email: str, token: str) -> None:
+def send_activation_email(user_email: str, token: str) -> AsyncResult:
     subject = "Account Activation"
     body = (
         f"Please click the following link to activate "
-        f"your account: https://activate?token={token}"
+        f"your account: https://127.0.0.1:8000/activate?token={token}"
     )
-    send_email(user_email, subject, body)
+    send_email_task = send_email.delay(
+        to_email=user_email,
+        subject=subject,
+        body=body
+    )
+    email_log_task = write_log_celery.delay(
+        f"Notification sent to {user_email}"
+    )
 
 
 @router.post(
@@ -61,14 +68,10 @@ async def register(user: UserCreate, db: AsyncSession = Depends(get_db)):
 
     db_user = await create_user(db, user, activation_token)
 
-    # send_activation_email(
-    #     user_email=db_user.email,
-    #     token=db_user.activation_token
-    # )
-
-    # create 'send_email' task by moving util func to celery worker
-    # the call with .delay. Also, schedule the second task of logging this 
-    # activity in the log_celery.txt
+    send_activation_email(
+        user_email=db_user.email,
+        token=db_user.activation_token
+    )
 
     return db_user
 
@@ -107,7 +110,7 @@ async def activate(token: str, db: AsyncSession = Depends(get_db)):
     db_user.status = "active"
     await db.commit()
 
-    return {"detail": "User is now an admin"}
+    return db_user
 
 
 @router.post("/login/", response_model=Token, status_code=status.HTTP_200_OK)
@@ -183,8 +186,11 @@ async def make_admin(
 ):
     result = await db.execute(select(User).where(User.id == user_id))
     user_obj = result.scalar_one_or_none()
+
     if not user_obj:
         raise HTTPException(status_code=404, detail="User not found")
+
     user_obj.role = "admin"
     await db.commit()
+
     return {"detail": "User is now an admin"}

@@ -36,7 +36,8 @@ async def get_films(db: AsyncSession) -> Sequence[Film]:
 
 
 async def get_film(db: AsyncSession, film_id: int) -> Film | None:
-    result = await db.execute(select(Film).where(Film.id == film_id))
+    stmt = select(Film).where(Film.id == film_id)
+    result = await db.execute(stmt)
     film = result.scalar_one_or_none()
     return film
 
@@ -47,7 +48,8 @@ async def update_film(
     film: FilmUpdate
 ) -> Film | None:
 
-    result = await db.execute(select(Film).where(Film.id == film_id))
+    stmt = select(Film).where(Film.id == film_id)
+    result = await db.execute(stmt)
     db_film = result.scalar_one_or_none()
     if not db_film:
         return None
@@ -61,7 +63,8 @@ async def update_film(
 
 
 async def delete_film(db: AsyncSession, film_id: int):
-    result = await db.execute(select(Film).where(Film.id == film_id))
+    stmt = select(Film).where(Film.id == film_id)
+    result = await db.execute(stmt)
     db_film = result.scalar_one_or_none()
 
     if not db_film:
@@ -97,10 +100,12 @@ async def create_user(db: AsyncSession, user: UserCreate, token: str):
 
 
 async def get_user_by_email(db: AsyncSession, email: str):
-    result = await db.execute(select(User).where(User.email == email))
+    stmt = select(User).where(User.email == email)
+    result = await db.execute(stmt)
     return result.scalar_one_or_none()
 
 
 async def get_user_by_token(db: AsyncSession, token: str):
-    result = await db.execute(select(User)).where(User.activation_token == token)
+    stmt = select(User).where(User.activation_token == token)
+    result = await db.execute(stmt)
     return result.scalar_one_or_none()
