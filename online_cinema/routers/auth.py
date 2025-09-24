@@ -20,8 +20,8 @@ from online_cinema.security import (
 )
 from online_cinema.database import get_db
 from online_cinema.dependencies import require_admin
-# from online_cinema.utils import send_email
-from online_cinema.celery_worker import write_log_celery, send_email
+from online_cinema.utils import send_email
+from online_cinema.celery_worker import write_log_celery
 
 
 router = APIRouter()
@@ -33,19 +33,16 @@ def generate_activation_token() -> str:
     return secrets.token_urlsafe(32)
 
 
-def send_activation_email(user_email: str, token: str) -> AsyncResult:
+async def send_activation_email(user_email: str, token: str) -> AsyncResult:
     subject = "Account Activation"
     body = (
         f"Please click the following link to activate "
         f"your account: https://127.0.0.1:8000/activate?token={token}"
     )
-    send_email_task = send_email.delay(
+    await send_email(
         to_email=user_email,
         subject=subject,
         body=body
-    )
-    email_log_task = write_log_celery.delay(
-        f"Notification sent to {user_email}"
     )
 
 
@@ -68,7 +65,7 @@ async def register(user: UserCreate, db: AsyncSession = Depends(get_db)):
 
     db_user = await create_user(db, user, activation_token)
 
-    send_activation_email(
+    await send_activation_email(
         user_email=db_user.email,
         token=db_user.activation_token
     )
@@ -97,8 +94,25 @@ async def get_task_status(task_id: str):
         return {"task_id": task_id, "status": "in progress"}
 
 
-@router.get("/activate/", response_model=UserRead, status_code=status.HTTP_200_OK)
+@router.get(
+    "/activate/",
+    response_model=UserRead,
+    status_code=status.HTTP_200_OK
+)
 async def activate(token: str, db: AsyncSession = Depends(get_db)):
+    """
+    Activate a user by their token.
+
+    Parameters:
+    token (str): The activation token obtained through email notification.
+    db (AsyncSession): The database session.
+
+    Returns:
+    UserRead: The activated user.
+
+    Raises:
+    HTTPException: If the token is not found.
+    """
     db_user = await get_user_by_token(db=db, token=token)
 
     if not db_user:
