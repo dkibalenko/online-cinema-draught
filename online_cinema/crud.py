@@ -105,7 +105,18 @@ async def get_user_by_email(db: AsyncSession, email: str):
     return result.scalar_one_or_none()
 
 
-async def get_user_by_token(db: AsyncSession, token: str):
-    stmt = select(User).where(User.activation_token == token)
+async def get_user_by_token(db: AsyncSession, token: str, token_name: str):
+    """
+    Retrieves a user by their token.
+
+    Parameters:
+    db (AsyncSession): The database session.
+    token (str): The token to search for.
+    token_name (str): The name of the token field in the User model.
+
+    Returns:
+    User: The user associated with the token, or None if no user is found.
+    """
+    stmt = select(User).where(getattr(User, token_name) == token)
     result = await db.execute(stmt)
     return result.scalar_one_or_none()

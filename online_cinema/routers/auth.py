@@ -92,7 +92,11 @@ async def activate(token: str, db: AsyncSession = Depends(get_db)):
     Raises:
     HTTPException: If the token is not found.
     """
-    db_user = await get_user_by_token(db=db, token=token)
+    db_user = await get_user_by_token(
+        db=db,
+        token=token,
+        token_name="activation_token"
+    )
 
     if not db_user:
         raise HTTPException(
