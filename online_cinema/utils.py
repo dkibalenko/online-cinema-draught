@@ -2,6 +2,7 @@ import smtplib, os
 from email.mime.text import MIMEText
 
 from dotenv import load_dotenv
+import aiosmtplib
 
 
 load_dotenv()
@@ -12,7 +13,7 @@ SMTP_USERNAME = os.getenv("SMTP_USERNAME")
 SMTP_PASSWORD = os.getenv("SMTP_PASSWORD")
 
 
-def send_email(
+async def send_email(
     to_email: str,
     subject: str,
     body: str,
@@ -30,12 +31,14 @@ def send_email(
 
     try:
         # Connect to the SMTP server
-        with smtplib.SMTP(SMTP_SERVER, SMTP_PORT) as server:
-            server.starttls()  # Upgrade connection to secure TLS
-            server.login(SMTP_USERNAME, SMTP_PASSWORD)
-            server.send_message(msg)
+        smtp = aiosmtplib.SMTP(hostname=SMTP_SERVER, port=SMTP_PORT, start_tls=True)
+        await smtp.connect()
+        # await smtp.starttls()
+        await smtp.login(SMTP_USERNAME, SMTP_PASSWORD)
+        await smtp.sendmail(from_email, [to_email], msg.as_string())
+        await smtp.quit()
         print("Email sent successfully!")
         return True
-    except smtplib.SMTPException as e:
+    except aiosmtplib.SMTPException as e:
         print(f"Error sending email: {e}")
         return False

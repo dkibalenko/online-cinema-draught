@@ -20,8 +20,8 @@ from online_cinema.security import (
 )
 from online_cinema.database import get_db
 from online_cinema.dependencies import require_admin
-# from online_cinema.utils import send_email
-from online_cinema.celery_worker import write_log_celery, send_email
+from online_cinema.utils import send_email
+from online_cinema.celery_worker import write_log_celery
 
 
 router = APIRouter()
@@ -33,19 +33,16 @@ def generate_activation_token() -> str:
     return secrets.token_urlsafe(32)
 
 
-def send_activation_email(user_email: str, token: str) -> AsyncResult:
+async def send_activation_email(user_email: str, token: str) -> AsyncResult:
     subject = "Account Activation"
     body = (
         f"Please click the following link to activate "
         f"your account: https://127.0.0.1:8000/activate?token={token}"
     )
-    send_email_task = send_email.delay(
+    await send_email(
         to_email=user_email,
         subject=subject,
         body=body
-    )
-    email_log_task = write_log_celery.delay(
-        f"Notification sent to {user_email}"
     )
 
 
@@ -68,7 +65,7 @@ async def register(user: UserCreate, db: AsyncSession = Depends(get_db)):
 
     db_user = await create_user(db, user, activation_token)
 
-    send_activation_email(
+    await send_activation_email(
         user_email=db_user.email,
         token=db_user.activation_token
     )
@@ -76,30 +73,30 @@ async def register(user: UserCreate, db: AsyncSession = Depends(get_db)):
     return db_user
 
 
-@router.post("/notify/")
-async def notify_user(email: str):
-    """Endpoint that triggers the background task in Celery."""
-    # use .dealy method to call Celery task
-    task = write_log_celery.delay(f"Notification sent to {email}")
-    # task is a AsyncResult, a promise to a result that will be available later.
-    return {"message": f"Email will be sent to {email}", "task_id": task.id}
-
-
-@router.get("/task_status/{task_id}")
-async def get_task_status(task_id: str):
-    """Endpoint to check the status of the task."""
-    task_result = AsyncResult(task_id)  # Get the task result using the task ID
-    if task_result.ready():  # If the task is done
-        return {"task_id": task_id, "status": "completed", "result": task_result.result}
-    elif task_result.failed():  # If the task failed
-        return {"task_id": task_id, "status": "failed"}
-    else:  # If the task is still in progress
-        return {"task_id": task_id, "status": "in progress"}
-
-
-@router.get("/activate/", response_model=UserRead, status_code=status.HTTP_200_OK)
+@router.get(
+    "/activate/",
+    response_model=UserRead,
+    status_code=status.HTTP_200_OK
+)
 async def activate(token: str, db: AsyncSession = Depends(get_db)):
-    db_user = await get_user_by_token(db=db, token=token)
+    """
+    Activate a user by their token.
+
+    Parameters:
+    token (str): The activation token obtained through email notification.
+    db (AsyncSession): The database session.
+
+    Returns:
+    UserRead: The activated user.
+
+    Raises:
+    HTTPException: If the token is not found.
+    """
+    db_user = await get_user_by_token(
+        db=db,
+        token=token,
+        token_name="activation_token"
+    )
 
     if not db_user:
         raise HTTPException(
@@ -194,3 +191,25 @@ async def make_admin(
     await db.commit()
 
     return {"detail": "User is now an admin"}
+
+
+
+@router.post("/notify/")
+async def notify_user(email: str):
+    """Endpoint that triggers the background task in Celery."""
+    # use .dealy method to call Celery task
+    task = write_log_celery.delay(f"Notification sent to {email}")
+    # task is a AsyncResult, a promise to a result that will be available later.
+    return {"message": f"Email will be sent to {email}", "task_id": task.id}
+
+
+@router.get("/task_status/{task_id}")
+async def get_task_status(task_id: str):
+    """Endpoint to check the status of the task."""
+    task_result = AsyncResult(task_id)  # Get the task result using the task ID
+    if task_result.ready():  # If the task is done
+        return {"task_id": task_id, "status": "completed", "result": task_result.result}
+    elif task_result.failed():  # If the task failed
+        return {"task_id": task_id, "status": "failed"}
+    else:  # If the task is still in progress
+        return {"task_id": task_id, "status": "in progress"}
