@@ -1,5 +1,6 @@
 import datetime
 from datetime import timedelta, timezone
+import secrets
 
 from passlib.context import CryptContext
 from jose import JWTError, jwt
@@ -49,3 +50,7 @@ def decode_token(token: str) -> dict | None:
         return payload
     except JWTError:
         return None
+
+
+def generate_activation_token() -> str:
+    return secrets.token_urlsafe(32)
