@@ -3,7 +3,7 @@ from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
-from online_cinema.models import Film, User
+from online_cinema.models import Film, User, PasswordReset
 from online_cinema.security import hash_password
 from online_cinema.schemas import FilmCreate, FilmUpdate, UserCreate
 
@@ -99,13 +99,13 @@ async def create_user(db: AsyncSession, user: UserCreate, token: str):
     return db_user
 
 
-async def get_user_by_email(db: AsyncSession, email: str):
+async def get_user_by_email(db: AsyncSession, email: str) -> User:
     stmt = select(User).where(User.email == email)
     result = await db.execute(stmt)
     return result.scalar_one_or_none()
 
 
-async def get_user_by_token(db: AsyncSession, token: str, token_name: str):
+async def get_user_by_token(db: AsyncSession, token: str, token_name: str) -> User:
     """
     Retrieves a user by their token.
 
@@ -118,5 +118,20 @@ async def get_user_by_token(db: AsyncSession, token: str, token_name: str):
     User: The user associated with the token, or None if no user is found.
     """
     stmt = select(User).where(getattr(User, token_name) == token)
+    result = await db.execute(stmt)
+    return result.scalar_one_or_none()
+
+
+async def save_reset_token(db: AsyncSession, user_id: int, token: str) -> PasswordReset:
+    password_reset = PasswordReset(reset_token=token, user_id=user_id)
+
+    db.add(password_reset)
+    await db.commit()
+    await db.refresh(password_reset)
+    return password_reset
+
+
+async def get_reset_token_record(db: AsyncSession, token: str) -> PasswordReset:
+    stmt = select(PasswordReset).where(PasswordReset.reset_token == token)
     result = await db.execute(stmt)
     return result.scalar_one_or_none()

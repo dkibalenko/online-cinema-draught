@@ -1,49 +1,41 @@
-from celery.result import AsyncResult
-from typing import Annotated
-from datetime import timedelta
-import secrets
+from typing import Annotated, cast
+from datetime import timedelta, datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordRequestForm, OAuth2PasswordBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.exc import SQLAlchemyError
 
 from online_cinema.models import User
 from online_cinema.schemas import UserCreate, UserRead, Token
-from online_cinema.crud import create_user, get_user_by_email, get_user_by_token
+from online_cinema.crud import (
+    create_user,
+    get_user_by_email,
+    get_user_by_token,
+    save_reset_token,
+    get_reset_token_record
+)
 from online_cinema.security import (
     verify_password,
     create_access_token,
     decode_token,
     ACCESS_TOKEN_EXPIRE_MINUTES,
-    hash_password
+    hash_password,
+    generate_activation_token
 )
 from online_cinema.database import get_db
 from online_cinema.dependencies import require_admin
-from online_cinema.utils import send_email
+from online_cinema.emails import (
+    send_activation_email,
+    send_password_reset_email
+)
 from online_cinema.celery_worker import write_log_celery
 
 
 router = APIRouter()
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="token")
-
-
-def generate_activation_token() -> str:
-    return secrets.token_urlsafe(32)
-
-
-async def send_activation_email(user_email: str, token: str) -> AsyncResult:
-    subject = "Account Activation"
-    body = (
-        f"Please click the following link to activate "
-        f"your account: https://127.0.0.1:8000/activate?token={token}"
-    )
-    await send_email(
-        to_email=user_email,
-        subject=subject,
-        body=body
-    )
 
 
 @router.post(
@@ -146,7 +138,7 @@ async def login(
 
 @router.post("/reset_password/")
 async def reset_password(
-    email: str,
+    token: str,
     new_password: str,
     db: AsyncSession = Depends(get_db)
 ):
@@ -163,16 +155,61 @@ async def reset_password(
     Raises:
     HTTPException: If the user with the given email is not found.
     """
-    # in real world, this endpoint must be protected or work via email
-    # link sending with the reset token
+    
+    # get token record
+    token_record = await get_reset_token_record(db, token)
+    # validate token
+    if not token_record:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid token."
+        )
+    # validate token expiry date
+    expires_at = cast(datetime, token_record.expires_at).replace(tzinfo=timezone.utc)
+    if expires_at < datetime.now(timezone.utc):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Token has expired."
+        )
+    
+    # get user by token
+    db_user = await db.get(User, token_record.user_id)
+    # validate user
+    if not db_user or db_user.status == "inactive":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="User not found or inactive"
+        )
+
+    try:
+        db_user.hashed_password = hash_password(new_password)
+        await db.commit()
+    except SQLAlchemyError:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="An error occurred while resetting the password."
+        )
+    return {"detail": "Password updated"}
+
+
+@router.post(
+    "/password-reset/request/",
+    summary="Request Password Reset Token",
+    status_code=status.HTTP_200_OK
+)
+async def request_password_reset(email: str, db: AsyncSession = Depends(get_db)):
     db_user = await get_user_by_email(db, email)
 
     if not db_user:
         raise HTTPException(status_code=404, detail="User not found")
 
-    db_user.hashed_password = hash_password(new_password)
-    await db.commit()
-    return {"detail": "Password updated"}
+    reset_token = generate_activation_token()
+
+    await save_reset_token(db, db_user.id, reset_token)
+    await send_password_reset_email(email, reset_token)
+
+    return {"detail": "Password reset email sent"}
 
 
 @router.post("/users/{user_id}/make_admin")
