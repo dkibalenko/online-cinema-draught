@@ -1,4 +1,4 @@
-from datetime import datetime, date, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import Column, Integer, String, Float, DateTime, ForeignKey
 from sqlalchemy.ext.declarative import declarative_base
@@ -17,6 +17,7 @@ class User(Base):
     role = Column(String, nullable=False, default="user")
     status = Column(String, nullable=False, default="inactive")
     activation_token = Column(String, unique=True, nullable=False)
+    avatar_url = Column(String(255), nullable=True)
     password_resets = relationship(  # creates a virtual column
         "PasswordReset",
         back_populates="user",

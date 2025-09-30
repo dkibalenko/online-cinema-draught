@@ -4,10 +4,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 
-from dependencies import get_current_user
-from schemas import UserRead
-from database import get_db
-from models import User
+from online_cinema.dependencies import get_current_user
+from online_cinema.schemas import UserRead
+from online_cinema.database import get_db
+from online_cinema.models import User
 
 
 router = APIRouter()
@@ -46,7 +46,7 @@ async def upload_avatar(
     file_path = os.path.join("static", "avatars", filename)  # "/static/avatars/user_1.jpg"
 
     # create folders if they do not exist yet
-    os.makdedirs(os.path.dirname(file_path), exist_ok=True)  # /static/avatars/
+    os.makedirs(os.path.dirname(file_path), exist_ok=True)  # /static/avatars/
 
     # read file content in bytes
     contents = await file.read()
@@ -68,7 +68,7 @@ async def upload_avatar(
         )
 
     try:
-        db_user.avatar = f"/static/avatars/{filename}"
+        db_user.avatar_url = f"/static/avatars/{filename}"
         await db.commit()
     except SQLAlchemyError:
         await db.rollback()
