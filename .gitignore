@@ -2,6 +2,7 @@
 __pycache__/
 *.db
 .env
-venv
+.venv/
 notes.md
 .vscode/
+static/
